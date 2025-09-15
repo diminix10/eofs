@@ -1,0 +1,111 @@
+# Import necessary libraries
+import xarray as xr
+import numpy as np
+import matplotlib.pyplot as plt
+import cartopy.crs as ccrs
+from eofs.xarray import Eof
+
+file_path = 'D:/SST/OISSTV2/sst.mon.mean.nc'
+ds = xr.open_dataset(file_path)
+# Print the dataset structure to see the variable names
+print(ds)
+
+# Select a time range and a spatial box for the tropical Pacific
+pacific_sst = ds['sst'].sel(
+    time=slice('1982-01-01', '2022-12-31'),
+    lat=slice(20, -20),
+    lon=slice(120, 280)
+)
+
+# Select the anomaly variable
+ssta = ds['sst'].groupby('time.month') - ds['sst'].groupby('time.month').mean(dim='time')
+
+# Select a time range and a spatial box for the tropical Pacific
+pacific_sst = ds['sst'].sel(
+    time=slice('1982-01-01', '2022-12-31'),
+    lat=slice(20, -20),
+    lon=slice(120, 280)
+)
+
+# Select the anomaly variable
+ssta = ds['sst'].groupby('time.month') - ds['sst'].groupby('time.month').mean(dim='time')
+
+# --- 1. Select the Tropical Pacific Domain with the CORRECT slice ---
+pacific_sst = ds['sst'].sel(
+    time=slice('1982-01-01', '2022-12-31'),
+    lat=slice(-20, 20),  # Corrected from (20, -20)
+    lon=slice(120, 280)
+)
+
+# --- 2. Calculate the Anomaly ---
+ssta = pacific_sst.groupby('time.month') - pacific_sst.groupby('time.month').mean(dim='time')
+
+# --- 3. Perform the EOF Calculation ---
+# Create latitude weights
+cos_lat_weights = np.cos(np.deg2rad(ssta.lat))
+weighted_ssta = ssta * np.sqrt(cos_lat_weights)
+
+# Create the solver instance
+solver = Eof(weighted_ssta)
+
+# --- 4. Get the Results (using the older API for your library version) ---
+eofs = solver.eofs(neofs=3)
+pcs = solver.pcs(npcs=3)
+variance_fractions = solver.varianceFraction()
+
+# --- 5. Confirmation ---
+print("--- Success! ---")
+print("Variance fractions for the first 3 modes:")
+print(variance_fractions[0:3] * 100)
+
+# --- Select the first mode to plot ---
+# Remember Python is 0-indexed, so the first mode is at index 0
+first_eof = eofs.sel(mode=0)
+
+# Get the corresponding variance fraction for the title
+variance_fraction = variance_fractions[0]
+
+# --- Create the Plot ---
+# Set up the figure and axes with a map projection
+fig, ax = plt.subplots(figsize=(12, 6),
+                       subplot_kw={'projection': ccrs.PlateCarree(central_longitude=180)})
+
+# Plot the EOF pattern using xarray's built-in plotting
+# We use a diverging colormap (Red-Blue) because the values can be positive or negative
+first_eof.plot.contourf(
+    ax=ax,
+    transform=ccrs.PlateCarree(),
+    cmap='RdBu_r',
+    cbar_kwargs={'label': 'Normalized SST Anomaly'}
+)
+
+# Add map features for context
+ax.coastlines()
+ax.gridlines(draw_labels=True, linestyle='--')
+
+# Add a descriptive title
+ax.set_title(f"EOF Mode 1 ({variance_fraction*100:.2f}%)", fontsize=16)
+
+# Show the plot
+plt.show()
+
+# --- Select the first Principal Component ---
+first_pc = pcs.sel(mode=0)
+
+# --- Create the Plot ---
+fig, ax = plt.subplots(figsize=(12, 4))
+
+# Plot the time series using xarray
+first_pc.plot(ax=ax)
+
+# Add a horizontal line at zero to distinguish positive/negative phases
+ax.axhline(0, color='k', linestyle='--')
+
+# Add labels and a title
+ax.set_title("PC Mode 1 Time Series (ENSO Index)", fontsize=16)
+ax.set_ylabel("Normalized Amplitude")
+ax.set_xlabel("Year")
+ax.grid(True, linestyle=':')
+
+# Show the plot
+plt.show()
